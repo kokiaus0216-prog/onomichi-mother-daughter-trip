@@ -1,8 +1,8 @@
 rules_version = '2';
 
-// Public-link itinerary and small shared photos for the Onomichi trip.
-// Anonymous visitors who open the website can read/write shared trip data.
-// Do not store sensitive information or private photographs.
+// Shared Onomichi trip itinerary, JPEG previews and expenses.
+// Anyone who can access the public trip website can anonymously sign in.
+// Do not upload private photos or sensitive payment details.
 service cloud.firestore {
   match /databases/{database}/documents {
     function isAnonymousVisitor() {
@@ -10,7 +10,6 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_provider == 'anonymous';
     }
 
-    // Original itinerary validation and permissions retained unchanged.
     function validItinerary() {
       return request.resource.data.keys().hasOnly(
           ['items', 'schemaVersion', 'updatedAt', 'updatedBy', 'updatedName'])
@@ -32,7 +31,6 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Each photo is a compressed JPEG preview, < 140,001 base64 characters.
     function validSharedPhoto() {
       let p = request.resource.data;
       return p.keys().hasOnly(
@@ -79,9 +77,6 @@ service cloud.firestore {
         && resource.data.uploadedBy == request.auth.uid;
     }
 
-    // Small, shared payment records. Each expense is separate so concurrent
-    // additions do not overwrite each other. Deletions create tombstones,
-    // preventing older device-only copies from being counted again.
     function validSharedExpense() {
       let e = request.resource.data;
       return e.keys().hasOnly(
@@ -92,13 +87,7 @@ service cloud.firestore {
            'createdAt', 'uploadedBy', 'deleted', 'updatedAt'])
         && e.id is string
         && e.id.size() <= 90
-        && e.id.matches('^[a-zA-Z0-9-]+
-    match /{document=**} {
-      allow read, write: if false;
-    }
-  }
-}
-)
+        && e.id.matches('^[a-zA-Z0-9-]+$')
         && e.name is string
         && e.name.size() > 0
         && e.name.size() <= 80
@@ -127,8 +116,6 @@ service cloud.firestore {
         && request.resource.data.id == expenseId
         && request.resource.data.uploadedBy == request.auth.uid
         && request.resource.data.deleted == false;
-      // An expense cannot be silently edited; users can delete it and
-      // create a corrected entry. Deleting leaves a shared tombstone.
       allow update: if isAnonymousVisitor()
         && validSharedExpense()
         && resource.data.deleted == false
