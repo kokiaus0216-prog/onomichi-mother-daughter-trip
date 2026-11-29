@@ -259,6 +259,11 @@ body.shared-editing .shared-edit-btn{display:inline-flex!important;align-items:c
     </section>
     <section class="tab" id="tab-expenses">
       <div class="section"><div class="section-head"><span class="icon">🪙</span><h2>旅のおこづかい帳</h2></div>
+        <div class="shared-album-bar" role="status" aria-live="polite">
+          <span id="expenseShareStatus">☁️ おこづかい帳を同期中…</span>
+          <button type="button" id="expenseShareOld">🪙 このスマホの支出を確認・共有</button>
+        </div>
+        <p class="shared-album-note">新しく追加した支出は共有アルバムと同じFirebaseで同期。以前記録した支出は、各スマホの「このスマホの支出を確認・共有」から共有できます。同じ支出は二重計上しません。公開URLを知っている人は金額も閲覧できます。</p>
         <div class="mini-summary"><div class="card summary-box"><div class="caption">ふたりの合計</div><div class="value amount" id="totalAmount">¥0</div></div><div class="card summary-box"><div class="caption">かえでが支払った額</div><div class="value amount" id="kaedeAmount">¥0</div></div><div class="card summary-box"><div class="caption">ゆかが支払った額</div><div class="value amount" id="yukaAmount">¥0</div></div></div>
         <div class="settle" id="settlement">支出を登録すると、ふたりで半分ずつ負担した場合の精算額が出るよ ♡</div>
       </div>
@@ -273,7 +278,7 @@ body.shared-editing .shared-edit-btn{display:inline-flex!important;align-items:c
     <section class="tab" id="tab-tools">
       <div class="section"><div class="section-head"><span class="icon">🎀</span><h2>旅の持ち物チェック</h2><span class="side" id="packProgress"></span></div><div class="card pack" id="packList"></div></div>
       <div class="section"><div class="section-head"><span class="icon">💌</span><h2>ふたりの旅メモ</h2></div><div class="card form-card"><div class="field"><label for="tripMemo">行ってみたいお店、気づいたこと、今日の思い出を自由に！</label><textarea id="tripMemo" placeholder="例えば：ランチのお店候補、写真スポット、おみやげ…" rows="5"></textarea></div><p class="help">入力内容はこの端末に自動保存されます。</p></div></div>
-      <div class="section"><div class="section-head"><span class="icon">💾</span><h2>データの保存・引っ越し</h2></div><div class="card form-card"><p style="margin-top:0">写真・費用・チェック・メモをまとめて保存できます。スマホを変えるときや、かえで・ゆかでデータを受け渡したいときに使ってね。</p><div class="photo-toolbar"><button class="btn" id="exportBackup">⬇️ ぜんぶバックアップ</button><label class="btn alt" for="importBackup">⬆️ バックアップを読み込む</label><input id="importBackup" type="file" accept="application/json,.json" hidden></div><div class="tiny-info">🔒 このサイトは写真をサーバーへ送信しません。写真は閲覧中の端末・ブラウザだけに保存されます。GitHubに公開しただけでは2人の端末で自動同期しません。写真が消えないよう、旅行後はアルバム保存やバックアップをおすすめします。</div></div></div>
+      <div class="section"><div class="section-head"><span class="icon">💾</span><h2>データの保存・引っ越し</h2></div><div class="card form-card"><p style="margin-top:0">写真・費用・チェック・メモをまとめてバックアップできます。共有済みの支出も含まれますが、取り込んだ支出は確認してから共有してね。</p><div class="photo-toolbar"><button class="btn" id="exportBackup">⬇️ ぜんぶバックアップ</button><label class="btn alt" for="importBackup">⬆️ バックアップを読み込む</label><input id="importBackup" type="file" accept="application/json,.json" hidden></div><div class="tiny-info">写真とおこづかい帳は共有設定が有効ならクラウドにも保存されます。元写真と支出の端末内バックアップは別に残ります。旅行後はアルバム保存やバックアップをおすすめします。</div></div></div>
     </section>
     <footer class="footer">🌸 かえでとゆかの、小さな大冒険 🌸<br>Made with love for our Onomichi trip ♡</footer>
   </main>
@@ -326,13 +331,49 @@ body.shared-editing .shared-edit-btn{display:inline-flex!important;align-items:c
   const prefix='onomichi-mom-daughter-v2-';
   function getLS(key,def){try{const v=localStorage.getItem(prefix+key);return v?JSON.parse(v):def}catch{return def}}
   function setLS(key,value){try{localStorage.setItem(prefix+key,JSON.stringify(value))}catch{toast('端末の保存容量に空きがありません')}}
-  let expenses=getLS('expenses',[]), checks=getLS('checks',{}), packs=getLS('packs',DEFAULT_PACK.map(x=>({text:x,done:false}))), day=1, photos=[], localPhotos=[], remotePhotos=[]; let pendingPhotoSpot=null; let dbPromise=null;
+  let localExpenses=getLS('expenses',[]), sharedExpenses=[], expenses=[], checks=getLS('checks',{}), packs=getLS('packs',DEFAULT_PACK.map(x=>({text:x,done:false}))), day=1, photos=[], localPhotos=[], remotePhotos=[]; let pendingPhotoSpot=null; let dbPromise=null;
   const $=sel=>document.querySelector(sel);
   function escapeHTML(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
   function googleMap(query){return /^https:\/\//.test(query)?query:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(query)}
   function money(n){return '¥'+Math.round(Number(n)||0).toLocaleString('ja-JP')}
   function toast(message){const box=$('#toast');box.textContent=message;box.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>box.classList.remove('show'),2600)}
   function busy(on){$('#spinner').classList.toggle('show',on)}
+
+  function syncExpenseView(){
+    const deletedIds=new Set(sharedExpenses.filter(x=>x.deleted).map(x=>x.id));
+    const merged=new Map(localExpenses.filter(x=>x&&typeof x.id==='string'&&!deletedIds.has(x.id))
+      .map(x=>[x.id,{...x,shared:false}]));
+    for(const entry of sharedExpenses){
+      if(entry.deleted){merged.delete(entry.id);continue}
+      merged.set(entry.id,{...entry,shared:true});
+    }
+    expenses=[...merged.values()].sort((a,b)=>(Number(a.createdAt)||0)-(Number(b.createdAt)||0));
+  }
+  syncExpenseView();
+  window.OnomichiExpenseUI={
+    localItems:()=>localExpenses.map(x=>({...x})),
+    unsharedItems:()=>localExpenses.filter(x=>x&&typeof x.id==='string'&&!sharedExpenses.some(r=>r.id===x.id))
+      .map(x=>({...x})),
+    setRemote(items){
+      if(!Array.isArray(items)||items.length>300)return false;
+      sharedExpenses=items.filter(x=>x&&typeof x.id==='string'
+        && typeof x.name==='string'&&Number.isSafeInteger(x.amount)
+        && x.amount>0&&x.amount<=10000000&&typeof x.createdAt==='number');
+      syncExpenseView();renderExpenses();
+      return true;
+    },
+    markDeleted(id){
+      sharedExpenses=sharedExpenses.map(x=>x.id===id?{...x,deleted:true}:x);
+      syncExpenseView();renderExpenses();
+    },
+    reloadLocal(){
+      const items=getLS('expenses',[]);
+      localExpenses=Array.isArray(items)?items:[];
+      syncExpenseView();renderExpenses();
+      return localExpenses.length;
+    }
+  };
+
   function syncPhotoView(){
     const merged=new Map(localPhotos.map(p=>[p.id,{...p,shared:false}]));
     for(const remote of remotePhotos){
@@ -601,7 +642,7 @@ body.shared-editing .shared-edit-btn{display:inline-flex!important;align-items:c
   }
   function renderExpenses(){const total=expenses.reduce((sum,x)=>sum+x.amount,0);const kaede=expenses.filter(x=>x.payer==='kaede').reduce((sum,x)=>sum+x.amount,0);const yuka=total-kaede;$('#totalAmount').textContent=money(total);$('#kaedeAmount').textContent=money(kaede);$('#yukaAmount').textContent=money(yuka);
     const delta=kaede-total/2;$('#settlement').textContent=total===0?'支出を登録すると、ふたりで半分ずつ負担した場合の精算額が出るよ ♡':Math.abs(delta)<.5?'🌷 今のところ精算は不要だよ（半分ずつ負担）':`🌷 半分ずつ負担するなら、${delta>0?'ゆか → かえで':'かえで → ゆか'} に ${money(Math.abs(delta))} 精算する目安だよ`;
-    $('#expensesList').innerHTML=expenses.length?expenses.slice().sort((a,b)=>b.createdAt-a.createdAt).map(x=>`<div class="expense-row"><span class="emoji">${CATEGORIES[x.category]||'🪙'}</span><div class="info"><div class="name">${escapeHTML(x.name)}</div><div class="small">${escapeHTML(x.category)} ｜ 11/${x.date==='1'?'28':'29'} ｜ ${x.payer==='kaede'?'かえで':'ゆか'}が支払い</div></div><span class="price">${money(x.amount)}</span><button data-delexpense="${escapeHTML(x.id)}" aria-label="支出を削除">×</button></div>`).join(''):'<div class="empty" style="border:0"><div class="big">🍡</div>まだ支出はないよ。<br>おいしいものを食べたら追加してね♪</div>';
+    $('#expensesList').innerHTML=expenses.length?expenses.slice().sort((a,b)=>b.createdAt-a.createdAt).map(x=>`<div class="expense-row"><span class="emoji">${CATEGORIES[x.category]||'🪙'}</span><div class="info"><div class="name">${escapeHTML(x.name)}</div><div class="small">${escapeHTML(x.category)} ｜ 11/${x.date==='1'?'28':'29'} ｜ ${x.payer==='kaede'?'かえで':'ゆか'}が支払い　<span class="photo-share-label ${x.shared?'':'local'}">${x.shared?'☁️ 共有済み':'📱 この端末のみ'}</span></div></div><span class="price">${money(x.amount)}</span><button data-delexpense="${escapeHTML(x.id)}" aria-label="支出を削除">×</button></div>`).join(''):'<div class="empty" style="border:0"><div class="big">🍡</div>まだ支出はないよ。<br>おいしいものを食べたら追加してね♪</div>';
   }
   function renderPacks(){const done=packs.filter(x=>x.done).length;$('#packProgress').textContent=done+'/'+packs.length+' 完了';$('#packList').innerHTML=packs.map((x,i)=>`<div class="pack-item ${x.done?'checked':''}"><input class="check" type="checkbox" id="pack${i}" data-pack="${i}" ${x.done?'checked':''}><label for="pack${i}">${escapeHTML(x.text)}</label></div>`).join('')}
   function openDB(){if(!('indexedDB' in window))return Promise.reject(new Error('このブラウザでは写真保存が使えません'));if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{const req=indexedDB.open('onomichi-first-mother-daughter-photos',1);req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('photos'))db.createObjectStore('photos',{keyPath:'id'})};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});return dbPromise}
@@ -700,7 +741,7 @@ body.shared-editing .shared-edit-btn{display:inline-flex!important;align-items:c
     @media print{.now-pin,.timeline-rail,.live-panel,.journey-shortcuts{display:none!important}}
 </style></head><body><main><header><div>🌸 📷 🌊</div><h1>かえでとゆかの母娘旅行 in尾道</h1><p>かえで と ゆか　♡　2026.11.28 — 11.29</p></header>${groups}<p style="text-align:center;margin:40px">ふたりの思い出は、ずっと宝物 ♡</p></main></body></html>`}
   function makeBackup(){const data={app:'onomichi-mother-daughter-trip',version:2,exportedAt:new Date().toISOString(),expenses,checks,packs,memo:$('#tripMemo').value,photos};downloadBlob(new Blob([JSON.stringify(data)],{type:'application/json'}),'尾道旅行_写真と費用のバックアップ.json')}
-  async function importBackup(file){busy(true);try{if(file.size>100*1024*1024)throw new Error('容量が大きすぎます');const data=JSON.parse(await file.text());if(data.app!=='onomichi-mother-daughter-trip'||!Array.isArray(data.photos))throw new Error('このサイト用のバックアップではありません');if(!confirm('バックアップの費用・持ち物・メモを置き換えて、写真を追加しますか？'))return;expenses=Array.isArray(data.expenses)?data.expenses:[];checks=data.checks&&typeof data.checks==='object'?data.checks:{};packs=Array.isArray(data.packs)?data.packs:packs;setLS('expenses',expenses);setLS('checks',checks);setLS('packs',packs);$('#tripMemo').value=String(data.memo||'');setLS('memo',$('#tripMemo').value);for(const p of data.photos){if(typeof p.id==='string'&&typeof p.spotId==='string'&&typeof p.dataUrl==='string'&&p.dataUrl.startsWith('data:image/'))await putPhoto(p)}localPhotos=await getAllPhotos();syncPhotoView();renderAll();window.OnomichiPhotoCloud?.refreshControls?.();toast('🌷 バックアップを読み込みました。共有するには「このスマホの写真をみんなに共有」を押してね')}catch(e){console.error(e);toast('読み込めませんでした：ファイルを確認してね')}finally{busy(false);$('#importBackup').value=''}}
+  async function importBackup(file){busy(true);try{if(file.size>100*1024*1024)throw new Error('容量が大きすぎます');const data=JSON.parse(await file.text());if(data.app!=='onomichi-mother-daughter-trip'||!Array.isArray(data.photos))throw new Error('このサイト用のバックアップではありません');if(!confirm('バックアップの費用・持ち物・メモを置き換えて、写真を追加しますか？'))return;localExpenses=Array.isArray(data.expenses)?data.expenses:[];syncExpenseView();checks=data.checks&&typeof data.checks==='object'?data.checks:{};packs=Array.isArray(data.packs)?data.packs:packs;setLS('expenses',localExpenses);setLS('checks',checks);setLS('packs',packs);$('#tripMemo').value=String(data.memo||'');setLS('memo',$('#tripMemo').value);for(const p of data.photos){if(typeof p.id==='string'&&typeof p.spotId==='string'&&typeof p.dataUrl==='string'&&p.dataUrl.startsWith('data:image/'))await putPhoto(p)}localPhotos=await getAllPhotos();syncPhotoView();renderAll();window.OnomichiPhotoCloud?.refreshControls?.();window.OnomichiExpenseCloud?.refreshControls?.();toast('🌷 バックアップを読み込みました。共有するには「このスマホの写真をみんなに共有」を押してね')}catch(e){console.error(e);toast('読み込めませんでした：ファイルを確認してね')}finally{busy(false);$('#importBackup').value=''}}
   function renderAll(){renderTimeline();renderAlbum();renderExpenses();renderPacks()}
   window.OnomichiTripBridge={
   getDefaults:()=>DEFAULT_STOPS.map(s=>{const kind=TRAIN_IDS.has(s.id)?'train':BUS_IDS.has(s.id)?'bus':'other';return {...s,kind,...(TRAVEL_TIMES[s.id]?{transport:{...TRAVEL_TIMES[s.id]}}:{})}}),
@@ -743,7 +784,24 @@ body.shared-editing .shared-edit-btn{display:inline-flex!important;align-items:c
       syncPhotoView();renderAlbum();renderTimeline();toast('写真を削除したよ');
     }catch(error){console.error(error);toast('削除できませんでした。写真の投稿者か通信状態を確認してね')}
     return;
-  }const delExpense=e.target.closest('[data-delexpense]');if(delExpense){if(!confirm('この支出を削除する？'))return;expenses=expenses.filter(x=>x.id!==delExpense.dataset.delexpense);setLS('expenses',expenses);renderExpenses();return}const pack=e.target.closest('[data-pack]');if(pack){packs[Number(pack.dataset.pack)].done=pack.checked;setLS('packs',packs);renderPacks();return}const go=e.target.closest('[data-go]');if(go)navigate(go.dataset.go)});
+  }const delExpense=e.target.closest('[data-delexpense]');if(delExpense){
+    const id=delExpense.dataset.delexpense;
+    const expense=expenses.find(x=>x.id===id);
+    if(!expense||!confirm('この支出を削除する？ 共有済みなら全員のおこづかい帳から削除されます。'))return;
+    if(expense.shared){
+      try{
+        if(!window.OnomichiExpenseCloud?.ready?.())throw new Error('クラウドの接続を確認してね');
+        await window.OnomichiExpenseCloud.remove(id);
+        window.OnomichiExpenseUI.markDeleted(id);
+      }catch(error){console.warn(error);toast('共有の支出を削除できませんでした');return}
+    }
+    localExpenses=localExpenses.filter(x=>x.id!==id);
+    setLS('expenses',localExpenses);
+    syncExpenseView();renderExpenses();
+    window.OnomichiExpenseCloud?.refreshControls?.();
+    toast('🪙 支出を削除したよ');
+    return;
+  }const pack=e.target.closest('[data-pack]');if(pack){packs[Number(pack.dataset.pack)].done=pack.checked;setLS('packs',packs);renderPacks();return}const go=e.target.closest('[data-go]');if(go)navigate(go.dataset.go)});
   document.addEventListener('change',async e=>{const caption=e.target.closest('[data-caption]');if(caption){const id=caption.dataset.caption;
     const p=photos.find(x=>x.id===id);
     if(p){
@@ -759,7 +817,23 @@ body.shared-editing .shared-edit-btn{display:inline-flex!important;align-items:c
       }catch(error){console.warn(error);toast('コメントの共有に失敗したよ。通信状態を確認してね')}
     }}});
   $('#photoInput').addEventListener('change',e=>handlePhotos(e.target.files));$('#cameraInput').addEventListener('change',e=>handlePhotos(e.target.files));
-  $('#expenseForm').addEventListener('submit',e=>{e.preventDefault();const name=$('#expenseName').value.trim(),amount=Number($('#expenseAmount').value);if(!name||!Number.isFinite(amount)||amount<=0||amount>1e7){toast('項目と金額を確認してね');return}expenses.push({id:uuid(),name,amount:Math.round(amount),category:$('#expenseCategory').value,payer:$('#expensePayer').value,date:$('#expenseDate').value,createdAt:Date.now()});setLS('expenses',expenses);renderExpenses();$('#expenseName').value='';$('#expenseAmount').value='';toast('🪙 旅費を記録したよ！')});
+  $('#expenseForm').addEventListener('submit',async e=>{
+    e.preventDefault();
+    const name=$('#expenseName').value.trim(),amount=Number($('#expenseAmount').value);
+    if(!name||!Number.isFinite(amount)||amount<=0||amount>1e7){toast('項目と金額を確認してね');return}
+    const item={id:uuid(),name,amount:Math.round(amount),category:$('#expenseCategory').value,payer:$('#expensePayer').value,date:$('#expenseDate').value,createdAt:Date.now()};
+    localExpenses.push(item);
+    setLS('expenses',localExpenses);
+    syncExpenseView();renderExpenses();
+    $('#expenseName').value='';$('#expenseAmount').value='';
+    if(window.OnomichiExpenseCloud?.ready?.()){
+      try{await window.OnomichiExpenseCloud.upload(item);toast('🪙 旅費をみんなに共有したよ！')}
+      catch(error){console.warn('旅費共有失敗',error);toast('🪙 端末には保存したよ。共有は「このスマホの支出を確認・共有」から再試行してね')}
+    }else{
+      toast('🪙 このスマホに保存したよ。クラウド接続後に共有してね');
+    }
+    window.OnomichiExpenseCloud?.refreshControls?.();
+  });
   $('#addTrainExpense').addEventListener('click',()=>{$('#expenseName').value='帰りのこだま953号（2人分）';$('#expenseAmount').value='17160';$('#expenseCategory').value='交通';$('#expenseDate').value='2';$('#expensePayer').focus();toast('払った人を選んで「追加」してね')});
   $('#tripMemo').value=getLS('memo','');$('#tripMemo').addEventListener('input',e=>setLS('memo',e.target.value));$('#exportBackup').addEventListener('click',makeBackup);$('#importBackup').addEventListener('change',e=>{if(e.target.files[0])importBackup(e.target.files[0])});
   $('#albumSave').addEventListener('click',()=>{if(!photos.length){toast('先に写真を追加してね');return}downloadBlob(new Blob([albumHTML()],{type:'text/html;charset=utf-8'}),'初_母娘の尾道旅行_思い出アルバム.html');toast('📕 写真入りアルバムを保存したよ')});
