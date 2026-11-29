@@ -7,6 +7,7 @@ const LOCKED_TRAVEL = new Set(['saga-out','shink-out','localtrain','bus-on','bus
 let auth, db, api, snapshotUnsubscribe=null, currentUser=null, sharedReady=false, editMode=false;
 let itineraryRef=null, saving=false, autoSigningIn=false, attemptedInit=false;
 let photoUnsubscribe=null, photoConnected=false, cloudPhotoIds=new Map(), migrationActive=false;
+let expenseUnsubscribe=null, expenseConnected=false, cloudExpenseIds=new Map(), expenseMigrationActive=false;
 
 function status(text){if($('sharedStatus'))$('sharedStatus').textContent=text;}
 function help(text){if($('sharedHelp'))$('sharedHelp').textContent=text;}
@@ -225,7 +226,7 @@ function listen(user){
     sharedReady=true;refreshActions();
     if(!editMode)editModeSet(true);
     status(snap.metadata.hasPendingWrites?'変更を同期中…':'共有中・編集できます');
-    help('旅程と写真は共有できます。写真は「アルバム」で確認してね。旅費と持ち物は端末別保存です。公開URLを知っている人なら閲覧できます。');
+    help('旅程・写真・おこづかい帳は、クラウドのルール設定後に共有できるよ。昔の支出はおこづかい帳の共有ボタンから移せます。持ち物は端末別保存です。');
   },error=>{
     sharedReady=false;editModeSet(false);refreshActions();
     status('共有旅程へアクセスできません');
@@ -403,6 +404,129 @@ function listenToSharedPhotos(){
   });
 }
 
+
+/* Shared small travel expenses. Each payment has its own document so that
+   multiple phones can add concurrently without overwriting other payments.
+   Deletions are tombstones, to prevent old local copies reappearing. */
+function setExpenseStatus(message){
+  if($('expenseShareStatus'))$('expenseShareStatus').textContent=message;
+}
+function updateExpenseControls(){
+  const local=window.OnomichiExpenseUI?.localItems?.()||[];
+  const pending=window.OnomichiExpenseUI?.unsharedItems?.()||[];
+  const button=$('expenseShareOld');
+  if(button){
+    button.hidden=false;
+    button.disabled=expenseMigrationActive;
+    button.textContent=expenseMigrationActive?'☁️ 支出を共有中…':pending.length
+      ?'📤 未共有の支出 '+pending.length+'件を確認・共有'
+      :'🪙 このスマホの支出を確認・共有';
+  }
+  if(expenseConnected&&!expenseMigrationActive){
+    const active=[...cloudExpenseIds.values()].filter(x=>!x.deleted).length;
+    setExpenseStatus('☁️ 共有のおこづかい帳 '+active+'件 ／ 📱 このスマホ '+local.length+'件 ／ 未共有 '+pending.length+'件');
+  }
+}
+function expenseRecord(item){
+  const id=String(item?.id||'');
+  const name=String(item?.name||'').trim().slice(0,80);
+  const category=String(item?.category||'その他').slice(0,30);
+  const payer=item?.payer, date=String(item?.date||'');
+  const amount=Number(item?.amount);
+  const createdAt=Number(item?.createdAt);
+  if(!/^[a-zA-Z0-9-]{1,90}$/.test(id))throw new Error('支出IDの形式が違います');
+  if(!name||name.length>80)throw new Error('支出名を確認してね');
+  if(!Number.isSafeInteger(amount)||amount<1||amount>10000000)throw new Error('金額を確認してね');
+  if(!category.trim()||category.length>30)throw new Error('カテゴリーを確認してね');
+  if(!['kaede','yuka'].includes(payer))throw new Error('支払った人を確認してね');
+  if(!['1','2'].includes(date))throw new Error('日付を確認してね');
+  if(!Number.isSafeInteger(createdAt)||createdAt<1)throw new Error('登録日時を確認してね');
+  return {id,name,amount,category,payer,date,createdAt,
+    uploadedBy:currentUser.uid,deleted:false,updatedAt:api.serverTimestamp()};
+}
+async function uploadSharedExpense(item){
+  if(!expenseConnected||!currentUser)throw new Error('共有のおこづかい帳に接続できていません');
+  if(cloudExpenseIds.has(item.id))return false;
+  const expense=expenseRecord(item);
+  const ref=api.doc(db,'trips','onomichi-2026','expenses',expense.id);
+  const inserted=await api.runTransaction(db,async transaction=>{
+    const existing=await transaction.get(ref);
+    if(existing.exists())return false;
+    transaction.set(ref,expense);
+    return true;
+  });
+  if(inserted){cloudExpenseIds.set(expense.id,{...expense});updateExpenseControls();}
+  return inserted;
+}
+async function removeSharedExpense(id){
+  if(!expenseConnected||!currentUser)throw new Error('共有のおこづかい帳に接続できていません');
+  const existing=cloudExpenseIds.get(id);
+  if(!existing||existing.deleted)throw new Error('共有の支出が見つかりません');
+  await api.updateDoc(api.doc(db,'trips','onomichi-2026','expenses',id),{
+    deleted:true,updatedAt:api.serverTimestamp()
+  });
+}
+async function migrateLocalExpenses(){
+  if(expenseMigrationActive)return;
+  const n=window.OnomichiExpenseUI?.reloadLocal?.()||0;
+  updateExpenseControls();
+  if(!n){
+    window.alert('このブラウザに保存された支出は0件です。以前の記録がある場合は、記録したスマホの同じSafariやLINE内ブラウザで開いてね。');
+    return;
+  }
+  if(!expenseConnected){
+    window.alert('おこづかい帳のクラウド共有が未接続です。Firebaseの最新Firestoreルールを公開してね。');
+    return;
+  }
+  const unshared=window.OnomichiExpenseUI?.unsharedItems?.()||[];
+  if(!unshared.length){
+    window.alert('このスマホで記録した支出 '+n+'件はすべて共有済みだよ。');
+    return;
+  }
+  if(!window.confirm('このスマホの未共有の支出 '+unshared.length+'件を共有します。\n支出名と金額は、旅行サイトの公開URLを知る人にも見えるようになります。続ける？'))return;
+  expenseMigrationActive=true;updateExpenseControls();
+  let success=0,failed=0,lastError='';
+  for(const x of unshared){
+    setExpenseStatus('☁️ 支出を共有中… '+(success+failed)+'/'+unshared.length+'件');
+    try{await uploadSharedExpense(x);success++}
+    catch(error){failed++;lastError=String(error?.message||error);console.warn('支出の共有に失敗',x.id,error)}
+  }
+  expenseMigrationActive=false;updateExpenseControls();
+  if(failed){
+    setExpenseStatus('⚠️ '+success+'件を共有・'+failed+'件は端末のみ');
+    window.alert('共有できた支出 '+success+'件／失敗 '+failed+'件\n'+lastError.slice(0,180));
+  }else{
+    window.alert('🪙 '+success+'件を共有したよ！ほかのスマホの合計・精算額にも反映されるよ。');
+  }
+}
+window.OnomichiExpenseCloud={
+  ready:()=>expenseConnected&&!!currentUser,
+  upload:uploadSharedExpense,
+  remove:removeSharedExpense,
+  shareLocal:()=>migrateLocalExpenses(),
+  refreshControls:updateExpenseControls
+};
+$('expenseShareOld')?.addEventListener('click',migrateLocalExpenses);
+function listenToSharedExpenses(){
+  if(expenseUnsubscribe){expenseUnsubscribe();expenseUnsubscribe=null}
+  expenseConnected=false;cloudExpenseIds=new Map();
+  setExpenseStatus('☁️ おこづかい帳を読み込み中…');
+  const collectionRef=api.collection(db,'trips','onomichi-2026','expenses');
+  const expenseQuery=api.query(collectionRef,api.limit(300));
+  expenseUnsubscribe=api.onSnapshot(expenseQuery,snapshot=>{
+    const entries=snapshot.docs.map(doc=>({id:doc.id,...doc.data()}));
+    cloudExpenseIds=new Map(entries.map(x=>[x.id,x]));
+    expenseConnected=true;
+    window.OnomichiExpenseUI?.setRemote?.(entries);
+    updateExpenseControls();
+  },error=>{
+    expenseConnected=false;
+    setExpenseStatus('⚠️ 支出の共有が未接続。Firestoreの最新ルールを公開してね');
+    updateExpenseControls();
+    console.warn('Expense sync denied',error);
+  });
+}
+
 async function boot(){
   if(!bridge){status('サイトの読み込みに失敗');return;}
   if(!firebaseConfig||!firebaseConfig.apiKey||!firebaseConfig.projectId||!firebaseConfig.appId){
@@ -430,6 +554,7 @@ async function boot(){
         status('旅程を同期中…');
         listen(user);
         listenToSharedPhotos();
+        listenToSharedExpenses();
         return;
       }
       // Do not ask the visitor to log in. Existing Google sessions are signed out
