@@ -79,6 +79,65 @@ service cloud.firestore {
         && resource.data.uploadedBy == request.auth.uid;
     }
 
+    // Small, shared payment records. Each expense is separate so concurrent
+    // additions do not overwrite each other. Deletions create tombstones,
+    // preventing older device-only copies from being counted again.
+    function validSharedExpense() {
+      let e = request.resource.data;
+      return e.keys().hasOnly(
+          ['id', 'name', 'amount', 'category', 'payer', 'date',
+           'createdAt', 'uploadedBy', 'deleted', 'updatedAt'])
+        && e.keys().hasAll(
+          ['id', 'name', 'amount', 'category', 'payer', 'date',
+           'createdAt', 'uploadedBy', 'deleted', 'updatedAt'])
+        && e.id is string
+        && e.id.size() <= 90
+        && e.id.matches('^[a-zA-Z0-9-]+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+)
+        && e.name is string
+        && e.name.size() > 0
+        && e.name.size() <= 80
+        && e.amount is int
+        && e.amount > 0
+        && e.amount <= 10000000
+        && e.category is string
+        && e.category.size() > 0
+        && e.category.size() <= 30
+        && e.payer in ['kaede', 'yuka']
+        && e.date in ['1', '2']
+        && e.createdAt is int
+        && e.createdAt > 0
+        && e.uploadedBy is string
+        && e.uploadedBy.size() <= 128
+        && e.deleted is bool
+        && e.updatedAt is timestamp
+        && e.updatedAt == request.time;
+    }
+
+    match /trips/onomichi-2026/expenses/{expenseId} {
+      allow get: if isAnonymousVisitor();
+      allow list: if isAnonymousVisitor() && request.query.limit <= 300;
+      allow create: if isAnonymousVisitor()
+        && validSharedExpense()
+        && request.resource.data.id == expenseId
+        && request.resource.data.uploadedBy == request.auth.uid
+        && request.resource.data.deleted == false;
+      // An expense cannot be silently edited; users can delete it and
+      // create a corrected entry. Deleting leaves a shared tombstone.
+      allow update: if isAnonymousVisitor()
+        && validSharedExpense()
+        && resource.data.deleted == false
+        && request.resource.data.deleted == true
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['deleted', 'updatedAt']);
+      allow delete: if false;
+    }
+
     // All other paths remain denied.
     match /{document=**} {
       allow read, write: if false;
