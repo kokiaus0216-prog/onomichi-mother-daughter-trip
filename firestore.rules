@@ -130,13 +130,7 @@ service cloud.firestore {
     match /kyotoRooms/{roomId} {
       allow read, write: if false;
       function invited() {
-        return isAnonymousVisitor() && roomId.matches('^[a-f0-9]{32}
-    match /{document=**} {
-      allow read, write: if false;
-    }
-  }
-}
-);
+        return isAnonymousVisitor() && roomId.matches('^[a-f0-9]{32}$');
       }
       function stamped() {
         return request.resource.data.updatedAt == request.time;
@@ -171,13 +165,7 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['dataUrl','updatedAt','uploadedBy'])
           && request.resource.data.dataUrl is string
           && request.resource.data.dataUrl.size() < 140001
-          && request.resource.data.dataUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+
-    match /{document=**} {
-      allow read, write: if false;
-    }
-  }
-}
-)
+          && request.resource.data.dataUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$')
           && request.resource.data.uploadedBy == request.auth.uid;
         allow delete: if invited() && resource.data.uploadedBy == request.auth.uid;
         allow update: if false;
