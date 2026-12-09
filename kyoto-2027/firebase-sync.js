@@ -8,13 +8,7 @@ const base=B.defaults, localEx=B.localExpenses, localPics=B.localPhotos;
 const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
 const validRoom=s=>/^[a-f0-9]{32}$/.test(s);
 const room=new URLSearchParams(location.hash.slice(1)).get('room');
-const roomLink=id=>location.origin+location.pathname+'#room='+id;
-$('roomCreate').onclick=()=>{if(confirm('共有リンクを作ります。リンクを知る人は旅程・写真・支出を閲覧・編集できます。'))location.href=roomLink(random()),location.reload()};
-$('roomJoin').onsubmit=e=>{e.preventDefault();let v=$('roomInput').value.trim();try{v=new URLSearchParams(new URL(v).hash.slice(1)).get('room')||v}catch{}if(!validRoom(v)){status('招待リンクまたは32文字の共有コードを確認してください。');return}location.href=roomLink(v);location.reload()};
-$('roomLeave').onclick=()=>{if(confirm('この端末の共有表示を終了します。共有データは削除されません。')){location.href=location.origin+location.pathname;location.reload()}};
-$('roomCopy').onclick=async()=>{try{await navigator.clipboard.writeText(roomLink(room));status('招待リンクをコピーしました。LINEなどでお友達に送ってね。')}catch{$('roomURL').select();status('表示されたリンクを長押ししてコピーしてください。')}};
-if(!validRoom(room||'')){status('共有リンクを作るか、お友達から届いたリンクを開いてください。通常のしおりはそのまま使えます。')}else{
-$('roomURL').value=roomLink(room);$('roomURL').hidden=false;$('roomCopy').hidden=false;$('roomLeave').hidden=false;$('roomCreate').hidden=true;$('roomJoin').hidden=true;
+if(!validRoom(room||'')){status('共有用リンクから開くと2人で同期できます。通常のしおりは端末内で利用できます。')}else{
 const auth=getAuth(initializeApp(firebaseConfig)),db=getFirestore(auth.app);const root=['kyotoRooms',room], itin=doc(db,...root,'itinerary','main'), E=collection(db,...root,'expenses'), P=collection(db,...root,'photos');
 let ready=false,uid='',stopsOK=false,exOK=false,picOK=false,remoteE=[],remoteP=[],working=false;
 const state=()=>{ready=stopsOK&&exOK&&picOK;$('cloudImport').hidden=!ready;$('cloudAdd').hidden=!ready;status(ready?'☁️ 京都の共有ルームに接続済み（同じリンクの端末に反映）':'☁️ 共有データを読み込み中…');if(ready)B.decorate()};
