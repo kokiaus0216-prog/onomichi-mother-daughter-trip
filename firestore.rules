@@ -125,6 +125,65 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Kyoto: separate 128-bit invitation rooms, not discoverable by listing.
+    // Anyone who knows a room link can join as an anonymous visitor.
+    match /kyotoRooms/{roomId} {
+      allow read, write: if false;
+      function invited() {
+        return isAnonymousVisitor() && roomId.matches('^[a-f0-9]{32}
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+);
+      }
+      function stamped() {
+        return request.resource.data.updatedAt == request.time;
+      }
+      match /itinerary/main {
+        allow get: if invited();
+        allow create, update: if invited() && stamped()
+          && request.resource.data.keys().hasOnly(['payload','updatedAt'])
+          && request.resource.data.payload is string
+          && request.resource.data.payload.size() <= 180000;
+        allow list, delete: if false;
+      }
+      match /expenses/{id} {
+        allow get: if invited();
+        allow list: if invited() && request.query.limit <= 300;
+        allow create: if invited() && stamped()
+          && request.resource.data.keys().hasOnly(['name','amount','payer','updatedAt'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 100
+          && request.resource.data.amount is int
+          && request.resource.data.amount > 0
+          && request.resource.data.amount <= 10000000
+          && request.resource.data.payer in ['1人目','2人目'];
+        allow delete: if invited();
+        allow update: if false;
+      }
+      match /photos/{id} {
+        allow get: if invited();
+        allow list: if invited() && request.query.limit <= 300;
+        allow create: if invited() && stamped()
+          && request.resource.data.keys().hasOnly(['dataUrl','updatedAt','uploadedBy'])
+          && request.resource.data.dataUrl is string
+          && request.resource.data.dataUrl.size() < 140001
+          && request.resource.data.dataUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+)
+          && request.resource.data.uploadedBy == request.auth.uid;
+        allow delete: if invited() && resource.data.uploadedBy == request.auth.uid;
+        allow update: if false;
+      }
+    }
+
     // All other paths remain denied.
     match /{document=**} {
       allow read, write: if false;
